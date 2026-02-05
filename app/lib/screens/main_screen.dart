@@ -1,8 +1,8 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import '../location_utils.dart';
 import 'choose_target_screen.dart';
 
 class MainScreen extends StatefulWidget {
@@ -10,26 +10,30 @@ class MainScreen extends StatefulWidget {
     super.key,
     required this.routePoints,
     required this.targetLocation,
+    required this.startLocation,
   });
 
   final List<LatLng> routePoints;
   final LatLng targetLocation;
+  final LatLng startLocation;
 
   @override
   State<MainScreen> createState() => _MainScreenState();
 }
 
 class _MainScreenState extends State<MainScreen> {
+  _MainScreenState() : _currentLocation = LocationService.defaultLocation;
+
   String _currentMode = 'Path';
-  LatLng _currentLocation = const LatLng(55.722654, 37.569315);
+  LatLng _currentLocation;
   int _currentWaypointIndex = 0;
   Timer? _locationTimer;
-  final bool _isNavigating = true;
   bool _destinationReached = false;
 
   @override
   void initState() {
     super.initState();
+    _currentLocation = widget.startLocation;
     _startLocationSimulation();
   }
 
@@ -40,22 +44,52 @@ class _MainScreenState extends State<MainScreen> {
   }
 
   void _startLocationSimulation() {
+    const double walkingSpeedMps = 10000 / 3600; // meters per second
+    const int tickIntervalMs = 500;
+    const double distancePerTick = walkingSpeedMps * tickIntervalMs / 1000;
+
     _locationTimer = Timer.periodic(
-      const Duration(seconds: 5),
+      const Duration(milliseconds: tickIntervalMs),
       (_) {
-        if (!_isNavigating) return;
+        if (_destinationReached) return;
 
         if (_currentWaypointIndex >= widget.routePoints.length - 1) {
-          if (!_destinationReached) {
-            _destinationReached = true;
-            _showDestinationReachedDialog();
-          }
+          _destinationReached = true;
+          _showDestinationReachedDialog();
           return;
         }
 
-        setState(() {
+        // Find the next waypoint that is farther than distancePerTick
+        LatLng targetPoint = widget.routePoints[_currentWaypointIndex + 1];
+        double distToWaypoint = LocationService.calculateDistance(_currentLocation, targetPoint);
+        
+        // Skip waypoints that are within our movement distance
+        while (distToWaypoint < distancePerTick && _currentWaypointIndex < widget.routePoints.length - 2) {
           _currentWaypointIndex++;
-          _currentLocation = widget.routePoints[_currentWaypointIndex];
+          targetPoint = widget.routePoints[_currentWaypointIndex + 1];
+          distToWaypoint = LocationService.calculateDistance(_currentLocation, targetPoint);
+        }
+
+        // Check if we're close enough to final destination
+        if (distToWaypoint < distancePerTick) {
+          _destinationReached = true;
+          _currentLocation = widget.routePoints.last;
+          _showDestinationReachedDialog();
+          setState(() {});
+          return;
+        }
+
+        // Calculate progress ratio (how far we move along the vector to target)
+        final progress = distancePerTick / distToWaypoint;
+        
+        // Interpolate position toward target waypoint
+        final newLat = _currentLocation.latitude + 
+            (targetPoint.latitude - _currentLocation.latitude) * progress;
+        final newLng = _currentLocation.longitude + 
+            (targetPoint.longitude - _currentLocation.longitude) * progress;
+        
+        setState(() {
+          _currentLocation = LatLng(newLat, newLng);
         });
       },
     );
@@ -104,14 +138,6 @@ class _MainScreenState extends State<MainScreen> {
       (route) => false,
     );
   }
-
-  // Future<bool> _onWillPop() async {
-  //   if (_destinationReached) {
-  //     _goToChooseTarget();
-  //     return false;
-  //   }
-  //   return await _showCancelDialog() ?? false;
-  // }
 
   Future<bool?> _showCancelDialog() async {
     return showDialog<bool>(
@@ -295,7 +321,7 @@ class _MainScreenState extends State<MainScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      '${_calculateDistance(_currentLocation, widget.targetLocation).toStringAsFixed(0)}m remaining',
+                      '${LocationService.calculateDistance(_currentLocation, widget.targetLocation).toStringAsFixed(0)}m remaining',
                       style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
@@ -358,22 +384,5 @@ class _MainScreenState extends State<MainScreen> {
         ),
       ),
     );
-  }
-
-  double _calculateDistance(LatLng from, LatLng to) {
-    const earthRadius = 6371000;
-    final dLat = _toRadians(to.latitude - from.latitude);
-    final dLon = _toRadians(to.longitude - from.longitude);
-    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
-        math.cos(_toRadians(from.latitude)) *
-            math.cos(_toRadians(to.latitude)) *
-            math.sin(dLon / 2) *
-            math.sin(dLon / 2);
-    final c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
-    return earthRadius * c;
-  }
-
-  double _toRadians(double degree) {
-    return degree * math.pi / 180;
   }
 }

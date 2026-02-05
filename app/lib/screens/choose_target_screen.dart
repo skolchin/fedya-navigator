@@ -1,24 +1,8 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:http/http.dart' as http;
+import '../location_utils.dart';
 import 'main_screen.dart';
-
-/// Custom HTTP client that adds proper User-Agent header for OSM compliance
-class OsmHttpClient extends http.BaseClient {
-  final _inner = http.Client();
-
-  @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    // Add User-Agent as required by OSM tile usage policy
-    request.headers['User-Agent'] = 'FedyaNavigator/1.0 (Android; skolchin@gmail.com)';
-    return _inner.send(request);
-  }
-}
-
-// Create global HTTP client with proper User-Agent
-final OsmHttpClient _httpClient = OsmHttpClient();
 
 class ChooseTargetScreen extends StatefulWidget {
   const ChooseTargetScreen({super.key});
@@ -28,12 +12,30 @@ class ChooseTargetScreen extends StatefulWidget {
 }
 
 class _ChooseTargetScreenState extends State<ChooseTargetScreen> {
-  static const LatLng currentLocation = LatLng(55.722654, 37.569315);
-  
+  LatLng _currentLocation = LocationService.defaultLocation;
   LatLng? targetLocation;
   final MapController _mapController = MapController();
+  bool _isLoading = true;
   bool _isRouting = false;
   String _errorMessage = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _initializeLocation();
+  }
+
+  Future<void> _initializeLocation() async {
+    final location = await LocationService.getCurrentLocation();
+    if (mounted) {
+      setState(() {
+        _currentLocation = location;
+        _isLoading = false;
+      });
+      // Move map to current location
+      _mapController.move(_currentLocation, 16.0);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -43,7 +45,7 @@ class _ChooseTargetScreenState extends State<ChooseTargetScreen> {
           FlutterMap(
             mapController: _mapController,
             options: MapOptions(
-              initialCenter: currentLocation,
+              initialCenter: LocationService.defaultLocation,
               initialZoom: 16.0,
               onTap: (tapPosition, point) {
                 setState(() {
@@ -60,7 +62,7 @@ class _ChooseTargetScreenState extends State<ChooseTargetScreen> {
               MarkerLayer(
                 markers: [
                   Marker(
-                    point: currentLocation,
+                    point: _currentLocation,
                     width: 40,
                     height: 40,
                     child: Container(
@@ -112,6 +114,24 @@ class _ChooseTargetScreenState extends State<ChooseTargetScreen> {
               ),
             ],
           ),
+          // Loading overlay
+          if (_isLoading)
+            ColoredBox(
+              color: Colors.black.withValues(alpha: 0.5),
+              child: const Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(color: Colors.white),
+                    SizedBox(height: 16),
+                    Text(
+                      'Getting your location...',
+                      style: TextStyle(color: Colors.white, fontSize: 16),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           Positioned(
             top: 50,
             left: 16,
@@ -180,7 +200,7 @@ class _ChooseTargetScreenState extends State<ChooseTargetScreen> {
                 width: 200,
                 height: 56,
                 child: ElevatedButton(
-                  onPressed: targetLocation == null || _isRouting
+                  onPressed: targetLocation == null || _isRouting || _isLoading
                       ? null
                       : _plotRoute,
                   style: ElevatedButton.styleFrom(
@@ -228,9 +248,9 @@ class _ChooseTargetScreenState extends State<ChooseTargetScreen> {
 
     try {
       // Use OSRM API for real walking routing
-      final routePoints = await _fetchWalkingRoute(
-        currentLocation,
-        targetLocation!,
+      final routePoints = await LocationService.fetchWalkingRoute(
+        start: _currentLocation,
+        end: targetLocation!,
       );
 
       if (!mounted) return;
@@ -249,6 +269,7 @@ class _ChooseTargetScreenState extends State<ChooseTargetScreen> {
           builder: (context) => MainScreen(
             routePoints: routePoints,
             targetLocation: targetLocation!,
+            startLocation: _currentLocation,
           ),
         ),
       );
@@ -260,45 +281,5 @@ class _ChooseTargetScreenState extends State<ChooseTargetScreen> {
         _isRouting = false;
       });
     }
-  }
-
-  /// Fetches walking route from OSRM public API
-  /// Uses the free public OSRM server at router.project-osrm.org
-  Future<List<LatLng>> _fetchWalkingRoute(
-    LatLng start,
-    LatLng end,
-  ) async {
-    // OSRM API endpoint for walking routes
-    final coordinates = '${start.longitude},${start.latitude};${end.longitude},${end.latitude}';
-    final url = Uri.parse(
-      'https://router.project-osrm.org/route/v1/foot/$coordinates?overview=full&geometries=geojson',
-    );
-
-    // Use custom HTTP client with User-Agent
-    final response = await _httpClient.get(url);
-
-    if (response.statusCode != 200) {
-      throw Exception('Failed to fetch route: HTTP ${response.statusCode}');
-    }
-
-    final data = json.decode(response.body);
-
-    // Check for OSRM error response
-    if (data['code'] != 'Ok') {
-      throw Exception(data['message'] ?? 'Routing failed');
-    }
-
-    // Extract route geometry from OSRM response
-    final route = data['routes'][0];
-    final geometry = route['geometry']['coordinates'] as List;
-
-    // Convert GeoJSON coordinates to LatLng
-    final points = <LatLng>[];
-    for (final coord in geometry) {
-      // GeoJSON uses [longitude, latitude] order
-      points.add(LatLng(coord[1] as double, coord[0] as double));
-    }
-
-    return points;
   }
 }
