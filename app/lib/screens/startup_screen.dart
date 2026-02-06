@@ -1,8 +1,49 @@
 import 'package:flutter/material.dart';
 import 'choose_target_screen.dart';
+import 'main_screen.dart';
+import '../gpx_parser.dart';
 
 class StartupScreen extends StatelessWidget {
   const StartupScreen({super.key});
+
+  Future<void> _startDemoMode(BuildContext context) async {
+    // Load demo files from bundled assets
+    const gpxPath = 'assets/tracks/demo_1s.gpx';
+    const introPath = 'assets/tracks/intro.txt';
+    
+    try {
+      final trackPoints = await GpxParser.parseGpxFile(gpxPath);
+      final introText = await GpxParser.loadIntroText(introPath);
+      
+      if (trackPoints.isEmpty) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Demo track not found')),
+          );
+        }
+        return;
+      }
+
+      // Navigate to MainScreen in demo mode
+      if (context.mounted) {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => MainScreen.demoMode(
+              trackPoints: trackPoints,
+              introText: introText,
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error loading demo: $e')),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -50,6 +91,7 @@ class StartupScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 60),
+            // START button
             ElevatedButton(
               onPressed: () {
                 Navigator.push(
@@ -75,6 +117,29 @@ class StartupScreen extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            // DEMO button
+            OutlinedButton(
+              onPressed: () => _startDemoMode(context),
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 60,
+                  vertical: 18,
+                ),
+                side: const BorderSide(color: Colors.white, width: 2),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(30),
+                ),
+              ),
+              child: const Text(
+                'DEMO',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
                 ),
               ),
             ),

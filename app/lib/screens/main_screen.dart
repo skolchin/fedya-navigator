@@ -1,21 +1,40 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../location_utils.dart';
-import 'choose_target_screen.dart';
+import '../gpx_parser.dart';
+import 'startup_screen.dart';
 
 class MainScreen extends StatefulWidget {
+  /// Normal navigation mode constructor
   const MainScreen({
     super.key,
     required this.routePoints,
     required this.targetLocation,
     required this.startLocation,
-  });
+  }) : _isDemoMode = false,
+        introText = '',
+        _trackPoints = null;
 
+  /// Demo mode constructor
+  MainScreen.demoMode({
+    super.key,
+    required List<TrackPoint> trackPoints,
+    required this.introText,
+  })  : _isDemoMode = true,
+        routePoints = trackPoints.map((p) => p.location).toList(),
+        targetLocation = trackPoints.last.location,
+        startLocation = trackPoints.first.location,
+        _trackPoints = trackPoints;
+
+  final bool _isDemoMode;
   final List<LatLng> routePoints;
   final LatLng targetLocation;
   final LatLng startLocation;
+  final String introText;
+  final List<TrackPoint>? _trackPoints;
 
   @override
   State<MainScreen> createState() => _MainScreenState();
@@ -29,18 +48,95 @@ class _MainScreenState extends State<MainScreen> {
   int _currentWaypointIndex = 0;
   Timer? _locationTimer;
   bool _destinationReached = false;
+  bool _showIntroOverlay = true;
+  int _currentTrackIndex = 0;
+  List<int> _timeDeltas = [];
+  double _currentHeading = 0;  // Bearing in degrees toward next point
+  List<TrackPoint>? get _trackPoints => widget._trackPoints;
 
   @override
   void initState() {
     super.initState();
     _currentLocation = widget.startLocation;
-    _startLocationSimulation();
+    
+    if (widget._isDemoMode && _trackPoints != null) {
+      _timeDeltas = GpxParser.calculateTimeDeltas(_trackPoints!);
+      
+      // Hide intro after 3 seconds and start demo
+      Future.delayed(const Duration(seconds: 3), () {
+        if (mounted) {
+          setState(() {
+            _showIntroOverlay = false;
+          });
+          _startDemoSimulation();
+        }
+      });
+    } else {
+      _startLocationSimulation();
+    }
   }
 
   @override
   void dispose() {
     _locationTimer?.cancel();
     super.dispose();
+  }
+
+  void _startDemoSimulation() {
+    if (_trackPoints == null || _trackPoints!.isEmpty) return;
+
+    void moveToNextPoint() {
+      if (_destinationReached) return;
+
+      // Check if we've reached the last point
+      if (_currentTrackIndex >= _trackPoints!.length - 1) {
+        _destinationReached = true;
+        if (mounted) {
+          _showDestinationReachedDialog();
+        }
+        return;
+      }
+
+      // Move to next point
+      setState(() {
+        _currentTrackIndex++;
+        _currentLocation = _trackPoints![_currentTrackIndex].location;
+        
+        // Calculate heading toward next point (for next movement)
+        if (_currentTrackIndex < _trackPoints!.length - 1) {
+          _currentHeading = _calculateBearing(
+            _currentLocation, 
+            _trackPoints![_currentTrackIndex + 1].location
+          );
+        }
+      });
+
+      // Schedule next move based on time delta
+      if (_currentTrackIndex < _timeDeltas.length && _timeDeltas[_currentTrackIndex] > 0) {
+        final nextDelay = Duration(seconds: _timeDeltas[_currentTrackIndex]);
+        _locationTimer = Timer(nextDelay, moveToNextPoint);
+      } else if (_currentTrackIndex < _trackPoints!.length - 1) {
+        // If delta is 0, move to next point immediately
+        moveToNextPoint();
+      } else {
+        // We've reached the end
+        _destinationReached = true;
+        if (mounted) {
+          _showDestinationReachedDialog();
+        }
+      }
+    }
+
+    // Calculate initial heading from start to second point
+    if (_trackPoints!.length > 1) {
+      _currentHeading = _calculateBearing(
+        _trackPoints![0].location,
+        _trackPoints![1].location
+      );
+    }
+    
+    // Start the sequence
+    moveToNextPoint();
   }
 
   void _startLocationSimulation() {
@@ -59,18 +155,15 @@ class _MainScreenState extends State<MainScreen> {
           return;
         }
 
-        // Find the next waypoint that is farther than distancePerTick
         LatLng targetPoint = widget.routePoints[_currentWaypointIndex + 1];
         double distToWaypoint = LocationService.calculateDistance(_currentLocation, targetPoint);
         
-        // Skip waypoints that are within our movement distance
         while (distToWaypoint < distancePerTick && _currentWaypointIndex < widget.routePoints.length - 2) {
           _currentWaypointIndex++;
           targetPoint = widget.routePoints[_currentWaypointIndex + 1];
           distToWaypoint = LocationService.calculateDistance(_currentLocation, targetPoint);
         }
 
-        // Check if we're close enough to final destination
         if (distToWaypoint < distancePerTick) {
           _destinationReached = true;
           _currentLocation = widget.routePoints.last;
@@ -79,10 +172,8 @@ class _MainScreenState extends State<MainScreen> {
           return;
         }
 
-        // Calculate progress ratio (how far we move along the vector to target)
         final progress = distancePerTick / distToWaypoint;
         
-        // Interpolate position toward target waypoint
         final newLat = _currentLocation.latitude + 
             (targetPoint.latitude - _currentLocation.latitude) * progress;
         final newLng = _currentLocation.longitude + 
@@ -116,7 +207,7 @@ class _MainScreenState extends State<MainScreen> {
           ElevatedButton(
             onPressed: () {
               Navigator.of(context).pop();
-              _goToChooseTarget();
+              _goToStartup();
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF4CAF50),
@@ -132,9 +223,9 @@ class _MainScreenState extends State<MainScreen> {
     );
   }
 
-  void _goToChooseTarget() {
+  void _goToStartup() {
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (context) => const ChooseTargetScreen()),
+      MaterialPageRoute(builder: (context) => const StartupScreen()),
       (route) => false,
     );
   }
@@ -161,9 +252,23 @@ class _MainScreenState extends State<MainScreen> {
 
   void _cancelNavigation() {
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (context) => const ChooseTargetScreen()),
+      MaterialPageRoute(builder: (context) => const StartupScreen()),
       (route) => false,
     );
+  }
+
+  /// Calculate bearing (heading) from current location to target location
+  /// Returns bearing in degrees (0 = North, 90 = East, 180 = South, 270 = West)
+  double _calculateBearing(LatLng from, LatLng to) {
+    final lat1 = from.latitude * math.pi / 180;
+    final lat2 = to.latitude * math.pi / 180;
+    final lonDelta = (to.longitude - from.longitude) * math.pi / 180;
+
+    final x = math.sin(lonDelta) * math.cos(lat2);
+    final y = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(lonDelta);
+    
+    final bearing = math.atan2(x, y) * 180 / math.pi;
+    return (bearing + 360) % 360;  // Normalize to 0-360
   }
 
   @override
@@ -178,169 +283,231 @@ class _MainScreenState extends State<MainScreen> {
           }
         }
       },
-      child: Scaffold(
-        body: Stack(
-          children: [
-            FlutterMap(
-              options: MapOptions(
-                initialCenter: _currentLocation,
-                initialZoom: 17.0,
-              ),
+      child: Stack(
+        children: [
+          Scaffold(
+            body: Stack(
               children: [
-                TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'FedyaNavigator/1.0',
-                ),
-                PolylineLayer(
-                  polylines: [
-                    Polyline(
-                      points: widget.routePoints,
-                      strokeWidth: 5,
-                      color: Colors.blue.withValues(alpha: 0.7),
+                FlutterMap(
+                  options: MapOptions(
+                    initialCenter: _currentLocation,
+                    initialZoom: 18.0,
+                  ),
+                  children: [
+                    TileLayer(
+                      urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                      userAgentPackageName: 'FedyaNavigator/1.0',
                     ),
-                  ],
-                ),
-                MarkerLayer(
-                  markers: [
-                    Marker(
-                      point: widget.targetLocation,
-                      width: 40,
-                      height: 40,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: Colors.red,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 3),
+                    PolylineLayer(
+                      polylines: [
+                        Polyline(
+                          points: widget.routePoints,
+                          strokeWidth: 5,
+                          color: Colors.blue.withValues(alpha: 0.7),
                         ),
-                        child: const Icon(Icons.flag, color: Colors.white, size: 28),
-                      ),
+                      ],
                     ),
-                  ],
-                ),
-                MarkerLayer(
-                  markers: [
-                    Marker(
-                      point: _currentLocation,
-                      width: 40,
-                      height: 40,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: Colors.green,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 3),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.3),
-                              blurRadius: 5,
-                              spreadRadius: 2,
+                    // Start marker
+                    MarkerLayer(
+                      markers: [
+                        Marker(
+                          point: widget.startLocation,
+                          width: 40,
+                          height: 40,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: Colors.blue,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white, width: 3),
                             ),
-                          ],
+                            child: const Icon(Icons.flag, color: Colors.white, size: 24),
+                          ),
                         ),
-                        child: const Icon(
-                          Icons.navigation,
-                          color: Colors.white,
-                          size: 28,
+                      ],
+                    ),
+                    // Target/End marker
+                    MarkerLayer(
+                      markers: [
+                        Marker(
+                          point: widget.targetLocation,
+                          width: 40,
+                          height: 40,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: Colors.red,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white, width: 3),
+                            ),
+                            child: const Icon(Icons.flag, color: Colors.white, size: 28),
+                          ),
                         ),
-                      ),
+                      ],
+                    ),
+                    // Current location marker
+                    MarkerLayer(
+                      markers: [
+                        Marker(
+                          point: _currentLocation,
+                          width: 40,
+                          height: 40,
+                          child: Transform.rotate(
+                            angle: _currentHeading * math.pi / 180,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: Colors.green,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: Colors.white, width: 3),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.3),
+                                    blurRadius: 5,
+                                    spreadRadius: 2,
+                                  ),
+                                ],
+                              ),
+                              child: const Icon(
+                                Icons.navigation,
+                                color: Colors.white,
+                                size: 28,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
+                ),
+                // Mode selector
+                Positioned(
+                  top: 50,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(25),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.2),
+                            blurRadius: 10,
+                            spreadRadius: 2,
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _buildModeButton('Path', Icons.route),
+                          _buildModeButton('Video', Icons.videocam),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                // Close button
+                Positioned(
+                  top: 50,
+                  right: 16,
+                  child: SafeArea(
+                    child: FloatingActionButton.small(
+                      onPressed: _destinationReached
+                          ? _goToStartup
+                          : () async {
+                              final result = await _showCancelDialog();
+                              if (result ?? false) {
+                                _cancelNavigation();
+                              }
+                            },
+                      backgroundColor: Colors.white,
+                      child: const Icon(Icons.close, color: Colors.red),
+                    ),
+                  ),
+                ),
+                // Navigation info
+                Positioned(
+                  bottom: 100,
+                  left: 16,
+                  right: 16,
+                  child: Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.95),
+                      borderRadius: BorderRadius.circular(15),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.1),
+                          blurRadius: 10,
+                          spreadRadius: 2,
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          widget._isDemoMode ? 'Demo Mode' : 'Navigating to destination',
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: Colors.grey[600],
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          '${LocationService.calculateDistance(_currentLocation, widget.targetLocation).toStringAsFixed(0)}m remaining',
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        if (widget._isDemoMode)
+                          Text(
+                            'Point ${_currentTrackIndex + 1} / ${_trackPoints?.length ?? 0}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey[600],
+                            ),
+                          ),
+                        if (!widget._isDemoMode)
+                          Text(
+                            'Waypoint $_currentWaypointIndex / ${widget.routePoints.length - 1}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey[600],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
               ],
             ),
+          ),
+          // Intro overlay for demo mode
+          if (widget._isDemoMode && _showIntroOverlay)
             Positioned(
-              top: 50,
-              left: 0,
-              right: 0,
-              child: Center(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(25),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.2),
-                        blurRadius: 10,
-                        spreadRadius: 2,
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _buildModeButton('Path', Icons.route),
-                      _buildModeButton('Video', Icons.videocam),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              top: 50,
-              right: 16,
-              child: SafeArea(
-                child: FloatingActionButton.small(
-                  onPressed: _destinationReached
-                      ? _goToChooseTarget
-                      : () async {
-                          final result = await _showCancelDialog();
-                          if (result ?? false) {
-                            _cancelNavigation();
-                          }
-                        },
-                  backgroundColor: Colors.white,
-                  child: const Icon(Icons.close, color: Colors.red),
-                ),
-              ),
-            ),
-            Positioned(
-              bottom: 100,
+              top: 200,
               left: 16,
               right: 16,
-              child: Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.95),
-                  borderRadius: BorderRadius.circular(15),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.1),
-                      blurRadius: 10,
-                      spreadRadius: 2,
-                    ),
-                  ],
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Navigating to destination',
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: Colors.grey[600],
+              child: Center(
+                child: Text(
+                  widget.introText,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                    shadows: [
+                      Shadow(
+                        offset: Offset(1, 1),
+                        blurRadius: 3,
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '${LocationService.calculateDistance(_currentLocation, widget.targetLocation).toStringAsFixed(0)}m remaining',
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Waypoint $_currentWaypointIndex / ${widget.routePoints.length - 1}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.grey[600],
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
-          ],
-        ),
+        ],
       ),
     );
   }

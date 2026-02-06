@@ -1,1 +1,3 @@
 .vscode/
+tracks/.venv/
+*.mp4

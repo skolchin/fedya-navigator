@@ -1,0 +1,100 @@
+<?xml version="1.0"?>
+<gpx version="1.1" creator="Organic Maps" xmlns="http://www.topografix.com/GPX/1/1"
+    xmlns:gpxx="http://www.garmin.com/xmlschemas/GpxExtensions/v3"
+    xmlns:gpx_style="http://www.topografix.com/GPX/gpx_style/0/2"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.topografix.com/GPX/1/1 https://www.topografix.com/GPX/1/1/gpx.xsd http://www.topografix.com/GPX/gpx_style/0/2 https://www.topografix.com/GPX/gpx_style/0/2/gpx_style.xsd http://www.garmin.com/xmlschemas/GpxExtensions/v3 https://www.garmin.com/xmlschemas/GpxExtensionsv3.xsd">
+<metadata>
+  <name>February 6, 2026 at 09:04</name>
+</metadata>
+<trk>
+  <name>February 6, 2026 at 09:04</name>
+  <extensions>
+    <gpxx:TrackExtension><gpxx:DisplayColor>DarkGray</gpxx:DisplayColor></gpxx:TrackExtension>
+    <gpx_style:line><gpx_style:color>737373</gpx_style:color></gpx_style:line>
+    <xsi:gpx><color>#FF737373</color></xsi:gpx>
+  </extensions>
+  <trkseg>
+    <trkpt lat="55.723436" lon="37.567701">
+      <ele>154</ele>
+      <time>2026-02-06T06:02:15Z</time>
+    </trkpt>
+    <trkpt lat="55.723366" lon="37.567531">
+      <ele>154</ele>
+      <time>2026-02-06T06:02:30Z</time>
+    </trkpt>
+    <trkpt lat="55.723237" lon="37.56736">
+      <ele>154</ele>
+      <time>2026-02-06T06:02:41Z</time>
+    </trkpt>
+    <trkpt lat="55.723143" lon="37.567179">
+      <ele>154</ele>
+      <time>2026-02-06T06:02:51Z</time>
+    </trkpt>
+    <trkpt lat="55.723114" lon="37.566981">
+      <ele>154</ele>
+      <time>2026-02-06T06:03:00Z</time>
+    </trkpt>
+    <trkpt lat="55.723129" lon="37.56682">
+      <ele>153</ele>
+      <time>2026-02-06T06:03:07Z</time>
+    </trkpt>
+    <trkpt lat="55.723102" lon="37.566655">
+      <ele>150</ele>
+      <time>2026-02-06T06:03:14Z</time>
+    </trkpt>
+    <trkpt lat="55.723029" lon="37.566512">
+      <ele>150</ele>
+      <time>2026-02-06T06:03:21Z</time>
+    </trkpt>
+    <trkpt lat="55.723088" lon="37.566391">
+      <ele>150</ele>
+      <time>2026-02-06T06:03:30Z</time>
+    </trkpt>
+    <trkpt lat="55.723159" lon="37.56628">
+      <ele>150</ele>
+      <time>2026-02-06T06:03:37Z</time>
+    </trkpt>
+    <trkpt lat="55.723215" lon="37.566147">
+      <ele>150</ele>
+      <time>2026-02-06T06:03:44Z</time>
+    </trkpt>
+    <trkpt lat="55.723275" lon="37.566027">
+      <ele>151</ele>
+      <time>2026-02-06T06:03:50Z</time>
+    </trkpt>
+    <trkpt lat="55.723351" lon="37.565919">
+      <ele>151</ele>
+      <time>2026-02-06T06:03:57Z</time>
+    </trkpt>
+    <trkpt lat="55.723424" lon="37.565824">
+      <ele>151</ele>
+      <time>2026-02-06T06:04:04Z</time>
+    </trkpt>
+    <trkpt lat="55.72349" lon="37.565699">
+      <ele>151</ele>
+      <time>2026-02-06T06:04:12Z</time>
+    </trkpt>
+    <trkpt lat="55.72356" lon="37.56559">
+      <ele>151</ele>
+      <time>2026-02-06T06:04:20Z</time>
+    </trkpt>
+    <trkpt lat="55.723639" lon="37.565492">
+      <ele>151</ele>
+      <time>2026-02-06T06:04:27Z</time>
+    </trkpt>
+    <trkpt lat="55.723733" lon="37.565498">
+      <ele>151</ele>
+      <time>2026-02-06T06:04:35Z</time>
+    </trkpt>
+    <trkpt lat="55.723783" lon="37.565633">
+      <ele>151</ele>
+      <time>2026-02-06T06:04:41Z</time>
+    </trkpt>
+    <trkpt lat="55.723768" lon="37.565639">
+      <ele>151</ele>
+      <time>2026-02-06T06:04:51Z</time>
+    </trkpt>
+  </trkseg>
+</trk>
+</gpx>

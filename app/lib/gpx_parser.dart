@@ -1,0 +1,86 @@
+import 'package:flutter/services.dart';
+import 'package:xml/xml.dart';
+import 'package:latlong2/latlong.dart';
+
+/// Represents a track point from GPX file
+class TrackPoint {
+  TrackPoint({
+    required this.location,
+    required this.secondsFromStart,
+  });
+  final LatLng location;
+  final int secondsFromStart;
+}
+
+/// Parses GPX file and returns list of track points
+/// Also extracts intro text from a companion file
+class GpxParser {
+  /// Parse GPX file and return list of track points
+  static Future<List<TrackPoint>> parseGpxFile(String gpxPath) async {
+    final content = await rootBundle.loadString(gpxPath);
+    return parseGpxContent(content);
+  }
+
+  /// Parse GPX XML content directly
+  static List<TrackPoint> parseGpxContent(String gpxContent) {
+    // Remove namespace declarations to simplify parsing
+    final cleanedContent = gpxContent.replaceAll(
+      RegExp(r'\s+xmlns(:\w+)?="[^"]*"'),
+      '',
+    );
+    
+    final document = XmlDocument.parse(cleanedContent);
+    final trackPoints = <TrackPoint>[];
+
+    // Find all trkpt elements
+    final trkpts = document.findAllElements('trkpt');
+
+    // Parse first point time to calculate relative times
+    int? baseSeconds;
+
+    for (final trkpt in trkpts) {
+      final lat = double.parse(trkpt.getAttribute('lat')!);
+      final lon = double.parse(trkpt.getAttribute('lon')!);
+      
+      // Extract time and calculate seconds from start
+      final timeElement = trkpt.getElement('time');
+      int secondsFromStart = 0;
+      
+      if (timeElement != null) {
+        final timeStr = timeElement.innerText.trim();
+        if (timeStr.isNotEmpty) {
+          final time = DateTime.parse(timeStr);
+          final totalSeconds = time.hour * 3600 + time.minute * 60 + time.second;
+          
+          baseSeconds ??= totalSeconds;
+          secondsFromStart = totalSeconds - baseSeconds;
+        }
+      }
+
+      trackPoints.add(TrackPoint(
+        location: LatLng(lat, lon),
+        secondsFromStart: secondsFromStart,
+      ));
+    }
+
+    return trackPoints;
+  }
+
+  /// Load intro text from file
+  static Future<String> loadIntroText(String introPath) async {
+    try {
+      return await rootBundle.loadString(introPath);
+    } catch (e) {
+      return '';
+    }
+  }
+
+  /// Calculate time deltas between consecutive track points
+  static List<int> calculateTimeDeltas(List<TrackPoint> points) {
+    final deltas = <int>[];
+    for (int i = 0; i < points.length - 1; i++) {
+      deltas.add(points[i + 1].secondsFromStart - points[i].secondsFromStart);
+    }
+    return deltas;
+  }
+}
