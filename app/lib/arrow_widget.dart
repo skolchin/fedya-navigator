@@ -48,27 +48,21 @@ class _ArrowPainter extends CustomPainter {
       ..lineTo(centerX - arrowWidth / 2, topY + size.height * 0.2)
       ..close();
 
-    // Fill with gradient effect
+    // Fill with semi-transparent red
     canvas.drawPath(
       path,
       Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Colors.white.withValues(alpha: 0.4),
-            Colors.white.withValues(alpha: 0.1),
-          ],
-        ).createShader(Rect.fromLTWH(0, 0, size.width, size.height)),
+        ..color = Colors.red.withValues(alpha: 0.7)
+        ..style = PaintingStyle.fill,
     );
 
-    // Draw outline
+    // Draw solid border
     canvas.drawPath(
       path,
       Paint()
-        ..color = Colors.white
+        ..color = Colors.red
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 3,
+        ..strokeWidth = 4,
     );
 
     // Draw 3D side effect

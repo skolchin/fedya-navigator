@@ -101,6 +101,21 @@ class _MainScreenState extends State<MainScreen> {
       await _videoController!.initialize();
       setState(() {});
       
+      // Listen for video completion
+      _videoController!.addListener(() {
+        if (!_videoController!.value.isPlaying && _videoController!.value.position == _videoController!.value.duration) {
+          // Video finished - mark destination as reached
+          if (!_destinationReached && mounted) {
+            setState(() {
+              _destinationReached = true;
+              _currentTrackIndex = _trackPoints!.length - 1;
+              _currentLocation = _trackPoints!.last.location;
+            });
+            _showDestinationReachedDialog();
+          }
+        }
+      });
+      
       _videoController!.play();
       
       // Poll video position every 200ms
@@ -210,6 +225,14 @@ class _MainScreenState extends State<MainScreen> {
     const int tickIntervalMs = 500;
     const double distancePerTick = walkingSpeedMps * tickIntervalMs / 1000;
 
+    // Calculate initial heading toward first waypoint
+    if (widget.routePoints.length > 1) {
+      _currentHeading = calculateBearing(
+        _currentLocation,
+        widget.routePoints[1]
+      );
+    }
+
     _locationTimer = Timer.periodic(
       const Duration(milliseconds: tickIntervalMs),
       (_) {
@@ -247,6 +270,13 @@ class _MainScreenState extends State<MainScreen> {
         
         setState(() {
           _currentLocation = LatLng(newLat, newLng);
+          // Update heading toward next waypoint
+          if (_currentWaypointIndex < widget.routePoints.length - 1) {
+            _currentHeading = calculateBearing(
+              _currentLocation,
+              widget.routePoints[_currentWaypointIndex + 1]
+            );
+          }
         });
       },
     );
@@ -357,34 +387,6 @@ class _MainScreenState extends State<MainScreen> {
                 if (_currentMode == 'Video')
                   _buildVideoPlayer(),
                 
-                // Mode selector
-                Positioned(
-                  top: 50,
-                  left: 0,
-                  right: 0,
-                  child: Center(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(25),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.2),
-                            blurRadius: 10,
-                            spreadRadius: 2,
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _buildModeButton('Path', Icons.route),
-                          _buildModeButton('Video', Icons.videocam, disabled: !_hasVideoFile),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
                 // Close button
                 Positioned(
                   top: 50,
@@ -404,73 +406,99 @@ class _MainScreenState extends State<MainScreen> {
                     ),
                   ),
                 ),
-                // Navigation info
-                Positioned(
-                  bottom: 100,
-                  left: 16,
-                  right: 16,
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.95),
-                      borderRadius: BorderRadius.circular(15),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.1),
-                          blurRadius: 10,
-                          spreadRadius: 2,
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          widget._isDemoMode ? 'Demo Mode' : 'Navigating to destination',
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: Colors.grey[600],
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          '${LocationService.calculateDistance(_currentLocation, widget.targetLocation).toStringAsFixed(0)}m remaining',
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        if (widget._isDemoMode)
-                          Text(
-                            'Point ${_currentTrackIndex + 1} / ${_trackPoints?.length ?? 0}',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.grey[600],
-                            ),
-                          ),
-                        if (!widget._isDemoMode)
-                          Text(
-                            'Waypoint $_currentWaypointIndex / ${widget.routePoints.length - 1}',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.grey[600],
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
                 
-                // 3D Direction arrow at bottom for video mode
+                // 3D Direction arrow at bottom center (with perspective) - moved higher
                 if (_currentMode == 'Video' && !_destinationReached)
                   Positioned(
-                    bottom: 30,
+                    bottom: 200,
                     left: 0,
                     right: 0,
                     child: Center(
-                      child: DirectionArrow(bearing: _currentHeading),
+                      child: Transform(
+                        transform: Matrix4.identity()
+                          ..setEntry(3, 2, 0.001)
+                          ..rotateX(-0.3),
+                        alignment: Alignment.bottomCenter,
+                        child: DirectionArrow(bearing: _currentHeading),
+                      ),
                     ),
                   ),
+                
+                // Distance banner below arrow - transparent with black text (show in Path mode and Video mode)
+                if (!_destinationReached)
+                  Positioned(
+                    bottom: 160,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.7),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          '${LocationService.calculateDistance(_currentLocation, widget.targetLocation).toStringAsFixed(0)} meters to destination',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.black,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                
+                // Demo mode banner - left side of screen, red text, rounded
+                if (widget._isDemoMode)
+                  Positioned(
+                    top: 50,
+                    left: 16,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.8),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Text(
+                        'Demo mode',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.red,
+                        ),
+                      ),
+                    ),
+                  ),
+                
+                // Mode selector
+                Positioned(
+                  top: 50,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.9),
+                        borderRadius: BorderRadius.circular(25),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.2),
+                            blurRadius: 10,
+                            spreadRadius: 2,
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _buildModeButton('Path', Icons.route),
+                          _buildModeButton('Video', Icons.videocam, disabled: !_hasVideoFile),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
