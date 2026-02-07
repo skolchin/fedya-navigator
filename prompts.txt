@@ -1,0 +1,56 @@
+---
+Initial prompt:
+---
+
+We're now building a navigator app project using Flutter for Android.
+The initial setup is completed. 
+App Requirements:
+- 'Startup' screen: Welcome message and Start button.
+- 'Choose target' screen:
+	- Shows OSM map with current location marker (use 55.722654, 37.569315 for debugging).
+	- User can place a target marker on a map.
+	- 'GO!' button to plot a route from current location to target marker using OSM routing with 'walking' mode. If there's no route, shows error, otherwise switches to 'Main' screen.
+- 'Main' screen:
+	- Mode selection button on top allowing to choose either 'Path' and 'Video' modes:
+		- In a 'Path' mode, an OSM map is displayed with current location marker and highlighted route to target marker.
+		- 'Video' mode is to be implemented later.
+	- 'Cancel' button to stop navigation with confirmation.
+	- Standard 'Back' button press is like 'Cancel'.
+	- Current location is checked with 5 sec interval (for debugging assume user is moving ahead by the route), the screen is updated.
+
+Use 'flutter_map', 'geolocator', 'camera' packages. Assume Android 15+ with modern phone HW.
+
+---
+Demo mode prompt:
+---
+
+Let's add a demo mode:
+1. Add a Demo button on start screen.
+2. When pressed, read these files:
+- Text file with introduction text: https://disk.yandex.ru/d/Qf_CPP-nMzzWtw
+- Geotrack in GPX format: https://disk.yandex.ru/d/l97RVECbnxFOHg 
+3. If introduction text and geotrack are available:
+- Open an OSM map and plot the track on it. Put starting and ending markers at track's starting and ending location. Ignore elevation (<ele>).
+- Display the introduction text over the screen for 3 seconds, then simulate moving along the track point by point.
+- Use <trkpt> lat and lon attributes. Use <time> tag value to calculate when to reach the point (ignoring date part).
+- Display the marker at every point.
+- When ending point is reached, display success message.
+4. Keep current simulation intact, starting with Go! button press.
+
+---
+Video
+---
+
+Let's implement video demo mode.
+1. Use video file at predefined location  (currenlty ./tracks/demo.mp4)
+2. Try to read it as File at the start of demo mode:
+  - If the file is there, enable Path/Video switch on main screen and start in Video mode.
+  - Don't use XFile for now.
+3. In Video mode:
+ - Hide the OSM map.
+ - Play the video on main screen
+ - For each frame, find a track point it corresponds to.
+ - Use frame rate and track point's time to calculate approximate track point.
+ - If a track point was found, switch to it.
+ - Draw an arrow pointing to the next track point at the bottom of screen.
+4. Keep current path demo mode intact. Use existing MainScreen.

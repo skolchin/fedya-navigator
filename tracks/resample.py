@@ -1,12 +1,25 @@
+import math
 import click
 import gpxpy
 import pandas as pd
-import numpy as np
 from pathlib import Path
-from datetime import timedelta
+from scipy.interpolate import UnivariateSpline
+from typing import Tuple
 
-def resample_gpx(input_file, output_file, interval_seconds=1):
-    # 1. Parse the GPX file
+def calculateBearing(pt_from: Tuple[float, float], pt_to: Tuple[float,float]) -> float:
+  lat1 = pt_from[0] * math.pi / 180
+  lat2 = pt_to[0] * math.pi / 180
+  lonDelta = (pt_to[1] - pt_from[1]) * math.pi / 180
+
+  x = math.sin(lonDelta) * math.cos(lat2);
+  y = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(lonDelta);
+  
+  bearing = math.atan2(x, y) * 180 / math.pi;
+  return (bearing + 360) % 360
+
+def resample_gpx(input_file: str, output_file: str, interval_seconds: int = 1):
+
+    # Parse the GPX file
     with open(input_file, 'r') as gpx_file:
         gpx = gpxpy.parse(gpx_file)
 
@@ -15,38 +28,72 @@ def resample_gpx(input_file, output_file, interval_seconds=1):
         for segment in track.segments:
             for point in segment.points:
                 data.append({
-                    'time': point.time,
                     'latitude': point.latitude,
                     'longitude': point.longitude,
-                    'elevation': point.elevation
+                    'elevation': point.elevation,
+                    'time': point.time,
                 })
 
-    # 2. Create DataFrame and set time as index
+    # Create DataFrame and set time as index
     df = pd.DataFrame(data)
     df.set_index('time', inplace=True)
 
-    # 3. Resample to 1-second intervals and interpolate
+    # Resample to 1-second intervals and interpolate
     # 'S' stands for seconds
     resampled_df = df.resample(f'{interval_seconds}s').mean()
     
     # Use linear interpolation for coordinates and elevation
     resampled_df = resampled_df.interpolate(method='linear')
 
-    # 4. Create a new GPX object for the output
+    # Calculate bearings pairwise
+    # shifted_df = resampled_df \
+    #     .shift(1) \
+    #     .rename(columns={'latitude': 'next_latitude', 'longitude': 'next_longitude'}) \
+    #     .drop(columns=['elevation'])
+    # bearing_df = pd.concat([resampled_df, shifted_df], axis=1)
+    # bearing_df['bearing'] = bearing_df.apply(
+    #     lambda r: calculateBearing((r.latitude, r.longitude), (r.next_latitude, r.next_longitude)),
+    #     axis=1,
+    # )
+
+    # Smooth bearing using polynomial interpolation
+    # bearing_df['bearing'] = bearing_df['bearing'].interpolate(method='polynomial', order=3)
+
+    # Create the Smoothed Path (The "Guide Rail")
+    # Increase 's' to make the turn start earlier and be more gradual
+    s_val = 1e-7
+    resampled_df['index'] = resampled_df.reset_index().reset_index().index
+    spl_lat = UnivariateSpline(resampled_df['index'], resampled_df['latitude'], s=s_val)
+    spl_lon = UnivariateSpline(resampled_df['index'], resampled_df['longitude'], s=s_val)
+
+    # Calculate Smoothed Guidance
+    # We look 5 seconds into the "future" on the spline to get the gradual turn
+    lookahead = 5 
+    resampled_df['gui_latitude'] = spl_lat(resampled_df['index'] + lookahead)
+    resampled_df['gui_longitude'] = spl_lon(resampled_df['index'] + lookahead)
+
+    # 4. Calculate the bearing from CURRENT real position to FUTURE smooth position
+    resampled_df['bearing'] = resampled_df.apply(
+        lambda r: calculateBearing((r['latitude'], r['longitude']), (r['gui_latitude'], r['gui_longitude'])), 
+        axis=1
+    )
+
+    # Create a new GPX object for the output
     new_gpx = gpxpy.gpx.GPX()
     new_track = gpxpy.gpx.GPXTrack()
     new_gpx.tracks.append(new_track)
     new_segment = gpxpy.gpx.GPXTrackSegment()
     new_track.segments.append(new_segment)
 
-    # 5. Populate the new GPX with interpolated points
+    # Populate the new GPX with interpolated points
     for time, row in resampled_df.iterrows():
         new_segment.points.append(
             gpxpy.gpx.GPXTrackPoint(
                 latitude=row['latitude'],
                 longitude=row['longitude'],
-                elevation=row['elevation'] if not np.isnan(row['elevation']) else None,
-                time=time
+                # elevation=row['elevation'] if not pd.isna(row['elevation']) else None,
+                elevation=row['bearing'] if not pd.isna(row['bearing']) else None,
+                time=time,
             )
         )
 

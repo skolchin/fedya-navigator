@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:xml/xml.dart';
 import 'package:latlong2/latlong.dart';
@@ -83,4 +84,18 @@ class GpxParser {
     }
     return deltas;
   }
+}
+
+/// Calculate bearing (heading) from current location to target location
+/// Returns bearing in degrees (0 = North, 90 = East, 180 = South, 270 = West)
+double calculateBearing(LatLng from, LatLng to) {
+  final lat1 = from.latitude * math.pi / 180;
+  final lat2 = to.latitude * math.pi / 180;
+  final lonDelta = (to.longitude - from.longitude) * math.pi / 180;
+
+  final x = math.sin(lonDelta) * math.cos(lat2);
+  final y = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(lonDelta);
+  
+  final bearing = math.atan2(x, y) * 180 / math.pi;
+  return (bearing + 360) % 360;  // Normalize to 0-360
 }

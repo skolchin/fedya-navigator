@@ -3,8 +3,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:video_player/video_player.dart';
 import '../location_utils.dart';
 import '../gpx_parser.dart';
+import '../arrow_widget.dart';
 import 'startup_screen.dart';
 
 class MainScreen extends StatefulWidget {
@@ -53,6 +55,11 @@ class _MainScreenState extends State<MainScreen> {
   List<int> _timeDeltas = [];
   double _currentHeading = 0;  // Bearing in degrees toward next point
   List<TrackPoint>? get _trackPoints => widget._trackPoints;
+  
+  // Video mode
+  bool _hasVideoFile = false;
+  VideoPlayerController? _videoController;
+  Timer? _videoTimer;
 
   @override
   void initState() {
@@ -62,13 +69,18 @@ class _MainScreenState extends State<MainScreen> {
     if (widget._isDemoMode && _trackPoints != null) {
       _timeDeltas = GpxParser.calculateTimeDeltas(_trackPoints!);
       
+      // Enable video mode by default for demo
+      _hasVideoFile = true;
+      _currentMode = 'Video';
+      
       // Hide intro after 3 seconds and start demo
       Future.delayed(const Duration(seconds: 3), () {
         if (mounted) {
           setState(() {
             _showIntroOverlay = false;
           });
-          _startDemoSimulation();
+          
+          _startVideoMode();
         }
       });
     } else {
@@ -76,10 +88,69 @@ class _MainScreenState extends State<MainScreen> {
     }
   }
 
-  @override
-  void dispose() {
-    _locationTimer?.cancel();
-    super.dispose();
+  Future<void> _startVideoMode() async {
+    if (_trackPoints == null || _trackPoints!.isEmpty) return;
+
+    try {
+      // Use asset for video playback
+      _videoController = VideoPlayerController.asset('assets/tracks/demo_5fps.mp4');
+      await _videoController!.initialize();
+      setState(() {});
+      
+      _videoController!.play();
+      
+      // Poll video position every 200ms
+      _videoTimer = Timer.periodic(
+        const Duration(milliseconds: 200),
+        (_) {
+          if (!mounted || _videoController == null) return;
+          if (_destinationReached) {
+            _videoTimer?.cancel();
+            return;
+          }
+          
+          final position = _videoController!.value.position;
+          final currentSeconds = position.inMilliseconds / 1000.0;
+          
+          // Find current track point based on video time
+          int newIndex = 0;
+          for (int i = 0; i < _trackPoints!.length; i++) {
+            if (_trackPoints![i].secondsFromStart <= currentSeconds) {
+              newIndex = i;
+            } else {
+              break;
+            }
+          }
+
+          if (newIndex >= _trackPoints!.length - 1) {
+            // Reached the end - set to last point
+            _currentTrackIndex = _trackPoints!.length - 1;
+            _currentLocation = _trackPoints!.last.location;
+            _destinationReached = true;
+            _videoController!.pause();
+            _showDestinationReachedDialog();
+            return;
+          }
+
+          // Update location and heading
+          setState(() {
+            _currentTrackIndex = newIndex;
+            _currentLocation = _trackPoints![newIndex].location;
+            
+            // Calculate heading to next point
+            if (newIndex < _trackPoints!.length - 1) {
+              _currentHeading = calculateBearing(
+                _currentLocation,
+                _trackPoints![newIndex + 1].location
+              );
+            }
+          });
+        },
+      );
+    } catch (e) {
+      // Fall back to path mode if video fails
+      _startDemoSimulation();
+    }
   }
 
   void _startDemoSimulation() {
@@ -104,7 +175,7 @@ class _MainScreenState extends State<MainScreen> {
         
         // Calculate heading toward next point (for next movement)
         if (_currentTrackIndex < _trackPoints!.length - 1) {
-          _currentHeading = _calculateBearing(
+          _currentHeading = calculateBearing(
             _currentLocation, 
             _trackPoints![_currentTrackIndex + 1].location
           );
@@ -129,7 +200,7 @@ class _MainScreenState extends State<MainScreen> {
 
     // Calculate initial heading from start to second point
     if (_trackPoints!.length > 1) {
-      _currentHeading = _calculateBearing(
+      _currentHeading = calculateBearing(
         _trackPoints![0].location,
         _trackPoints![1].location
       );
@@ -187,6 +258,7 @@ class _MainScreenState extends State<MainScreen> {
   }
 
   void _showDestinationReachedDialog() {
+    _videoController?.pause();
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -257,18 +329,12 @@ class _MainScreenState extends State<MainScreen> {
     );
   }
 
-  /// Calculate bearing (heading) from current location to target location
-  /// Returns bearing in degrees (0 = North, 90 = East, 180 = South, 270 = West)
-  double _calculateBearing(LatLng from, LatLng to) {
-    final lat1 = from.latitude * math.pi / 180;
-    final lat2 = to.latitude * math.pi / 180;
-    final lonDelta = (to.longitude - from.longitude) * math.pi / 180;
-
-    final x = math.sin(lonDelta) * math.cos(lat2);
-    final y = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(lonDelta);
-    
-    final bearing = math.atan2(x, y) * 180 / math.pi;
-    return (bearing + 360) % 360;  // Normalize to 0-360
+  @override
+  void dispose() {
+    _locationTimer?.cancel();
+    _videoTimer?.cancel();
+    _videoController?.dispose();
+    super.dispose();
   }
 
   @override
@@ -288,95 +354,14 @@ class _MainScreenState extends State<MainScreen> {
           Scaffold(
             body: Stack(
               children: [
-                FlutterMap(
-                  options: MapOptions(
-                    initialCenter: _currentLocation,
-                    initialZoom: 18.0,
-                  ),
-                  children: [
-                    TileLayer(
-                      urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                      userAgentPackageName: 'FedyaNavigator/1.0',
-                    ),
-                    PolylineLayer(
-                      polylines: [
-                        Polyline(
-                          points: widget.routePoints,
-                          strokeWidth: 5,
-                          color: Colors.blue.withValues(alpha: 0.7),
-                        ),
-                      ],
-                    ),
-                    // Start marker
-                    MarkerLayer(
-                      markers: [
-                        Marker(
-                          point: widget.startLocation,
-                          width: 40,
-                          height: 40,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: Colors.blue,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white, width: 3),
-                            ),
-                            child: const Icon(Icons.flag, color: Colors.white, size: 24),
-                          ),
-                        ),
-                      ],
-                    ),
-                    // Target/End marker
-                    MarkerLayer(
-                      markers: [
-                        Marker(
-                          point: widget.targetLocation,
-                          width: 40,
-                          height: 40,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: Colors.red,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white, width: 3),
-                            ),
-                            child: const Icon(Icons.flag, color: Colors.white, size: 28),
-                          ),
-                        ),
-                      ],
-                    ),
-                    // Current location marker
-                    MarkerLayer(
-                      markers: [
-                        Marker(
-                          point: _currentLocation,
-                          width: 40,
-                          height: 40,
-                          child: Transform.rotate(
-                            angle: _currentHeading * math.pi / 180,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: Colors.green,
-                                shape: BoxShape.circle,
-                                border: Border.all(color: Colors.white, width: 3),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.3),
-                                    blurRadius: 5,
-                                    spreadRadius: 2,
-                                  ),
-                                ],
-                              ),
-                              child: const Icon(
-                                Icons.navigation,
-                                color: Colors.white,
-                                size: 28,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+                // OSM Map - only shown in Path mode
+                if (_currentMode == 'Path')
+                  _buildMap(),
+                
+                // Video player - only shown in Video mode
+                if (_currentMode == 'Video')
+                  _buildVideoPlayer(),
+                
                 // Mode selector
                 Positioned(
                   top: 50,
@@ -399,7 +384,7 @@ class _MainScreenState extends State<MainScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           _buildModeButton('Path', Icons.route),
-                          _buildModeButton('Video', Icons.videocam),
+                          _buildModeButton('Video', Icons.videocam, disabled: !_hasVideoFile),
                         ],
                       ),
                     ),
@@ -480,6 +465,17 @@ class _MainScreenState extends State<MainScreen> {
                     ),
                   ),
                 ),
+                
+                // 3D Direction arrow at bottom for video mode
+                if (_currentMode == 'Video' && !_destinationReached)
+                  Positioned(
+                    bottom: 30,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: DirectionArrow(bearing: _currentHeading),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -512,38 +508,158 @@ class _MainScreenState extends State<MainScreen> {
     );
   }
 
-  Widget _buildModeButton(String mode, IconData icon) {
+  Widget _buildMap() {
+    return FlutterMap(
+      options: MapOptions(
+        initialCenter: _currentLocation,
+        initialZoom: 18.0,
+      ),
+      children: [
+        TileLayer(
+          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+          userAgentPackageName: 'FedyaNavigator/1.0',
+        ),
+        PolylineLayer(
+          polylines: [
+            Polyline(
+              points: widget.routePoints,
+              strokeWidth: 5,
+              color: Colors.blue.withValues(alpha: 0.7),
+            ),
+          ],
+        ),
+        // Start marker
+        MarkerLayer(
+          markers: [
+            Marker(
+              point: widget.startLocation,
+              width: 40,
+              height: 40,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.blue,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 3),
+                ),
+                child: const Icon(Icons.flag, color: Colors.white, size: 24),
+              ),
+            ),
+          ],
+        ),
+        // Target/End marker
+        MarkerLayer(
+          markers: [
+            Marker(
+              point: widget.targetLocation,
+              width: 40,
+              height: 40,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.red,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 3),
+                ),
+                child: const Icon(Icons.flag, color: Colors.white, size: 28),
+              ),
+            ),
+          ],
+        ),
+        // Current location marker
+        MarkerLayer(
+          markers: [
+            Marker(
+              point: _currentLocation,
+              width: 40,
+              height: 40,
+              child: Transform.rotate(
+                angle: _currentHeading * math.pi / 180,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.green,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 3),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.3),
+                        blurRadius: 5,
+                        spreadRadius: 2,
+                      ),
+                    ],
+                  ),
+                  child: const Icon(
+                    Icons.navigation,
+                    color: Colors.white,
+                    size: 28,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildVideoPlayer() {
+    if (_videoController == null || !_videoController!.value.isInitialized) {
+      return const ColoredBox(
+        color: Colors.black,
+        child: Center(
+          child: CircularProgressIndicator(color: Colors.white),
+        ),
+      );
+    }
+
+    return SizedBox.expand(
+      child: FittedBox(
+        fit: BoxFit.cover,
+        child: SizedBox(
+          width: _videoController!.value.size.width,
+          height: _videoController!.value.size.height,
+          child: VideoPlayer(_videoController!),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildModeButton(String mode, IconData icon, {bool disabled = false}) {
     final isSelected = _currentMode == mode;
     return GestureDetector(
       onTap: () {
+        if (disabled) return;
+        
         if (mode == 'Video') {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Video mode coming soon!'),
-            ),
-          );
+          if (_hasVideoFile) {
+            // Switch to video mode
+            _currentMode = 'Video';
+            setState(() {});
+            _startVideoMode();
+          }
         } else {
-          setState(() => _currentMode = mode);
+          // Switch to path mode
+          _currentMode = 'Path';
+          setState(() {});
+          _startDemoSimulation();
         }
       },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF667eea) : Colors.transparent,
+          color: (isSelected && !disabled) ? const Color(0xFF667eea) : (disabled ? Colors.grey[400] : Colors.transparent),
           borderRadius: BorderRadius.circular(25),
         ),
         child: Row(
           children: [
             Icon(
               icon,
-              color: isSelected ? Colors.white : Colors.grey[600],
+              color: isSelected ? Colors.white : (disabled ? Colors.grey[600] : Colors.grey[600]),
               size: 20,
             ),
             const SizedBox(width: 8),
             Text(
               mode,
               style: TextStyle(
-                color: isSelected ? Colors.white : Colors.grey[600],
+                color: isSelected ? Colors.white : (disabled ? Colors.grey[600] : Colors.grey[600]),
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
               ),
             ),
