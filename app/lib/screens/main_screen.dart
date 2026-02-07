@@ -161,6 +161,8 @@ class _MainScreenState extends State<MainScreen> {
               _currentHeading = _trackPoints![newIndex].bearing;
             }
           });
+          
+          debugPrint('Video mode: currentTrackIndex: $_currentTrackIndex, videoPosition: ${position.inSeconds}s');
         },
       );
     } catch (e) {
@@ -173,9 +175,13 @@ class _MainScreenState extends State<MainScreen> {
     if (_trackPoints == null || _trackPoints!.isEmpty) return;
 
     void moveToNextPoint() {
+      // Prevent re-entrant calls
       if (_destinationReached) return;
 
-      // Check if we've reached the last point
+      // Cancel any existing timer
+      _locationTimer?.cancel();
+
+      // Check if we've reached the last point (BEFORE incrementing)
       if (_currentTrackIndex >= _trackPoints!.length - 1) {
         _destinationReached = true;
         if (mounted) {
@@ -186,18 +192,17 @@ class _MainScreenState extends State<MainScreen> {
 
       // Move to next point
       setState(() {
-        _currentTrackIndex++;
+        _currentTrackIndex = _currentTrackIndex + 1;
         _currentLocation = _trackPoints![_currentTrackIndex].location;
         
         // Use bearing from track point
-        if (_currentTrackIndex < _trackPoints!.length) {
-          _currentHeading = _trackPoints![_currentTrackIndex].bearing;
-        }
+        _currentHeading = _trackPoints![_currentTrackIndex].bearing;
       });
 
       // Schedule next move based on time delta
       if (_currentTrackIndex < _timeDeltas.length && _timeDeltas[_currentTrackIndex] > 0) {
-        final nextDelay = Duration(seconds: _timeDeltas[_currentTrackIndex]);
+        final nextDelay = Duration(milliseconds: _timeDeltas[_currentTrackIndex] * 1000);
+        debugPrint('currentTrackIndex: $_currentTrackIndex, nextDelay: $nextDelay');
         _locationTimer = Timer(nextDelay, moveToNextPoint);
       } else if (_currentTrackIndex < _trackPoints!.length - 1) {
         // If delta is 0, move to next point immediately
@@ -221,6 +226,7 @@ class _MainScreenState extends State<MainScreen> {
   }
 
   void _startLocationSimulation() {
+    debugPrint('Path mode: _startLocationSimulation called');
     const double walkingSpeedMps = 10000 / 3600; // meters per second
     const int tickIntervalMs = 500;
     const double distancePerTick = walkingSpeedMps * tickIntervalMs / 1000;
@@ -236,8 +242,13 @@ class _MainScreenState extends State<MainScreen> {
     _locationTimer = Timer.periodic(
       const Duration(milliseconds: tickIntervalMs),
       (_) {
-        if (_destinationReached) return;
+        if (_destinationReached) {
+          debugPrint('Path mode: destination reached, timer callback returning');
+          return;
+        }
 
+        debugPrint('Path mode: tick - waypointIndex: $_currentWaypointIndex, currentLocation: $_currentLocation');
+        
         if (_currentWaypointIndex >= widget.routePoints.length - 1) {
           _destinationReached = true;
           _showDestinationReachedDialog();
@@ -246,11 +257,13 @@ class _MainScreenState extends State<MainScreen> {
 
         LatLng targetPoint = widget.routePoints[_currentWaypointIndex + 1];
         double distToWaypoint = LocationService.calculateDistance(_currentLocation, targetPoint);
+        debugPrint('Path mode: targetPoint: $targetPoint, distToWaypoint: $distToWaypoint, distancePerTick: $distancePerTick');
         
         while (distToWaypoint < distancePerTick && _currentWaypointIndex < widget.routePoints.length - 2) {
           _currentWaypointIndex++;
           targetPoint = widget.routePoints[_currentWaypointIndex + 1];
           distToWaypoint = LocationService.calculateDistance(_currentLocation, targetPoint);
+          debugPrint('Path mode: skipping to next waypoint: $_currentWaypointIndex');
         }
 
         if (distToWaypoint < distancePerTick) {
@@ -270,6 +283,7 @@ class _MainScreenState extends State<MainScreen> {
         
         setState(() {
           _currentLocation = LatLng(newLat, newLng);
+          debugPrint('Path mode: moved to: $_currentLocation');
           // Update heading toward next waypoint
           if (_currentWaypointIndex < widget.routePoints.length - 1) {
             _currentHeading = calculateBearing(
@@ -653,13 +667,16 @@ class _MainScreenState extends State<MainScreen> {
         
         if (mode == 'Video') {
           if (_hasVideoFile) {
-            // Switch to video mode
+            // Switch to video mode - cancel demo timer first
+            _locationTimer?.cancel();
             _currentMode = 'Video';
             setState(() {});
             _startVideoMode();
           }
         } else {
-          // Switch to path mode
+          // Switch to path mode - cancel video first
+          _videoTimer?.cancel();
+          _videoController?.pause();
           _currentMode = 'Path';
           setState(() {});
           _startDemoSimulation();
