@@ -46,46 +46,47 @@ def resample_gpx(input_file: str, output_file: str, data_file: str = None, inter
     # Use linear interpolation for coordinates and elevation
     resampled_df = resampled_df.interpolate(method='linear')
 
+    # Stand-alone index series
+    index = resampled_df.reset_index().reset_index().index
+
     # Create the Smoothed Path (The "Guide Rail")
     # Increase 's' to make the turn start earlier and be more gradual
-    # s_val = 1e-7
-    # resampled_df['index'] = resampled_df.reset_index().reset_index().index
-    # spl_lat = UnivariateSpline(resampled_df['index'], resampled_df['latitude'], s=s_val)
-    # spl_lon = UnivariateSpline(resampled_df['index'], resampled_df['longitude'], s=s_val)
+    s_val = 1e-7
+    spl_lat = UnivariateSpline(index, resampled_df['latitude'], s=s_val)
+    spl_lon = UnivariateSpline(index, resampled_df['longitude'], s=s_val)
 
-    # # Calculate Smoothed Guidance looking for 5 seconds ahead
-    # lookahead = 5 
-    # resampled_df['gui_latitude'] = spl_lat(resampled_df['index'] + lookahead)
-    # resampled_df['gui_longitude'] = spl_lon(resampled_df['index'] + lookahead)
+    # Calculate Smoothed Guidance looking for 5 seconds ahead
+    lookahead = 5 
+    resampled_df['gui_latitude'] = spl_lat(index + lookahead)
+    resampled_df['gui_longitude'] = spl_lon(index + lookahead)
 
-    # # Calculate the bearing from CURRENT real position to FUTURE smooth position
-    # resampled_df['bearing'] = resampled_df.apply(
-    #     lambda r: calculateBearing((r['latitude'], r['longitude']), (r['gui_latitude'], r['gui_longitude'])), 
-    #     axis=1
-    # )
+    # Calculate the bearing from CURRENT real position to FUTURE smooth position
+    resampled_df['bearing'] = resampled_df.apply(
+        lambda r: calculateBearing((r['latitude'], r['longitude']), (r['gui_latitude'], r['gui_longitude'])), 
+        axis=1
+    )
 
     # Calculate the bearing from one point to the next
-    shifted_df = resampled_df \
-        .shift(-1) \
-        .rename(columns={'latitude': 'next_latitude', 'longitude': 'next_longitude'}) \
-        .drop(columns='elevation')
+    # shifted_df = resampled_df \
+    #     .shift(-1) \
+    #     .rename(columns={'latitude': 'next_latitude', 'longitude': 'next_longitude'}) \
+    #     .drop(columns='elevation')
     
-    resampled_df = pd.concat([resampled_df, shifted_df], axis=1)
-    resampled_df['bearing'] = resampled_df.apply(
-        lambda r: calculateBearing((r['latitude'], r['longitude']), (r['next_latitude'], r['next_longitude'])), 
-        axis=1,
-    ) \
-    .fillna(0.0)
-    resampled_df['index'] = resampled_df.reset_index().reset_index().index
+    # resampled_df = pd.concat([resampled_df, shifted_df], axis=1)
+    # resampled_df['bearing'] = resampled_df.apply(
+    #     lambda r: calculateBearing((r['latitude'], r['longitude']), (r['next_latitude'], r['next_longitude'])), 
+    #     axis=1,
+    # ) \
+    # .fillna(0.0)
 
     # Build the derivative function of bearing angle
     unwrapped_bearing = np.unwrap(np.radians(resampled_df['bearing']))
-    bearing_spline = UnivariateSpline(resampled_df['index'], unwrapped_bearing, s=0.5)
+    bearing_spline = UnivariateSpline(index, unwrapped_bearing, s=0.5)
     bearing_rate_func = bearing_spline.derivative(n=1)
 
     # Convert to a "Look Direction" in Degrees
-    reaction_time = 3.0 
-    resampled_df['look_direction_offset'] = np.degrees(bearing_rate_func(resampled_df['index'])) * reaction_time
+    reaction_time = 4.0 
+    resampled_df['look_direction_offset'] = np.degrees(bearing_rate_func(index)) * reaction_time
 
     # Calculate the absolute Target Heading
     resampled_df['gaze_bearing'] = (resampled_df['bearing'] + resampled_df['look_direction_offset'].clip(-45, 45))
