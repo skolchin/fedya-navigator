@@ -72,16 +72,16 @@ class _ArrowPainter extends CustomPainter {
     );
 
     // Draw 3D side effect
-    final sidePath = ui.Path()
-      ..moveTo(centerX + arrowWidth / 2, bottomY)
-      ..lineTo(centerX + arrowWidth / 2 + 8, bottomY + 6)
-      ..lineTo(centerX + arrowWidth / 2 + 8, topY + size.height * 0.2 + 6)
-      ..lineTo(centerX + arrowWidth / 2, topY + size.height * 0.2)
-      ..close();
-    canvas.drawPath(
-      sidePath,
-      Paint()..color = Colors.blue.shade900.withValues(alpha: 0.5),
-    );
+    // final sidePath = ui.Path()
+    //   ..moveTo(centerX + arrowWidth / 2, bottomY)
+    //   ..lineTo(centerX + arrowWidth / 2 + 8, bottomY + 6)
+    //   ..lineTo(centerX + arrowWidth / 2 + 8, topY + size.height * 0.2 + 6)
+    //   ..lineTo(centerX + arrowWidth / 2, topY + size.height * 0.2)
+    //   ..close();
+    // canvas.drawPath(
+    //   sidePath,
+    //   Paint()..color = Colors.blue.shade900.withValues(alpha: 0.5),
+    // );
   }
 
   @override

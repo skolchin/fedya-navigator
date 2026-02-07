@@ -8,9 +8,11 @@ class TrackPoint {
   TrackPoint({
     required this.location,
     required this.secondsFromStart,
+    this.bearing = 0,  // Heading in degrees (0-360), stored in <ele> element
   });
   final LatLng location;
   final int secondsFromStart;
+  final double bearing;  // Bearing in degrees for arrow direction
 }
 
 /// Parses GPX file and returns list of track points
@@ -58,9 +60,20 @@ class GpxParser {
         }
       }
 
+      // Extract bearing from <ele> element (elevation stores bearing in degrees)
+      final eleElement = trkpt.getElement('ele');
+      double bearing = 0;
+      if (eleElement != null) {
+        final eleStr = eleElement.innerText.trim();
+        if (eleStr.isNotEmpty) {
+          bearing = double.parse(eleStr);
+        }
+      }
+
       trackPoints.add(TrackPoint(
         location: LatLng(lat, lon),
         secondsFromStart: secondsFromStart,
+        bearing: bearing,
       ));
     }
 

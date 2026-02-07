@@ -78,6 +78,10 @@ class _MainScreenState extends State<MainScreen> {
         if (mounted) {
           setState(() {
             _showIntroOverlay = false;
+            // Set initial heading from first track point
+            if (_trackPoints!.isNotEmpty) {
+              _currentHeading = _trackPoints!.first.bearing;
+            }
           });
           
           _startVideoMode();
@@ -137,12 +141,9 @@ class _MainScreenState extends State<MainScreen> {
             _currentTrackIndex = newIndex;
             _currentLocation = _trackPoints![newIndex].location;
             
-            // Calculate heading to next point
-            if (newIndex < _trackPoints!.length - 1) {
-              _currentHeading = calculateBearing(
-                _currentLocation,
-                _trackPoints![newIndex + 1].location
-              );
+            // Use bearing from track point (stored in <ele>)
+            if (newIndex < _trackPoints!.length) {
+              _currentHeading = _trackPoints![newIndex].bearing;
             }
           });
         },
@@ -173,12 +174,9 @@ class _MainScreenState extends State<MainScreen> {
         _currentTrackIndex++;
         _currentLocation = _trackPoints![_currentTrackIndex].location;
         
-        // Calculate heading toward next point (for next movement)
-        if (_currentTrackIndex < _trackPoints!.length - 1) {
-          _currentHeading = calculateBearing(
-            _currentLocation, 
-            _trackPoints![_currentTrackIndex + 1].location
-          );
+        // Use bearing from track point
+        if (_currentTrackIndex < _trackPoints!.length) {
+          _currentHeading = _trackPoints![_currentTrackIndex].bearing;
         }
       });
 
@@ -198,12 +196,9 @@ class _MainScreenState extends State<MainScreen> {
       }
     }
 
-    // Calculate initial heading from start to second point
-    if (_trackPoints!.length > 1) {
-      _currentHeading = calculateBearing(
-        _trackPoints![0].location,
-        _trackPoints![1].location
-      );
+    // Set initial heading from first track point
+    if (_trackPoints!.isNotEmpty) {
+      _currentHeading = _trackPoints!.first.bearing;
     }
     
     // Start the sequence
