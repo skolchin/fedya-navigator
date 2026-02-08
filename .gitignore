@@ -1,3 +1,5 @@
 .vscode/
 tracks/.venv/
 *.mp4
+*.pt
+tracks/runs/
